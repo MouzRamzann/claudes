@@ -1,0 +1,128 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'">
+<title>Claudes</title>
+<link rel="stylesheet" href="node_modules/@xterm/xterm/css/xterm.css">
+<style>
+  :root {
+    --ui: "Inter", "Segoe UI", "Ubuntu", "Cantarell", system-ui, sans-serif;
+    --mono: "JetBrains Mono", "Fira Code", "Cascadia Code", "Ubuntu Mono", "DejaVu Sans Mono", monospace;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--fg); font: 13px/1.4 var(--ui); overflow: hidden; -webkit-font-smoothing: antialiased; user-select: none; }
+  button { font: inherit; color: inherit; background: none; border: 0; cursor: pointer; padding: 0; }
+  ::-webkit-scrollbar { width: 10px; height: 10px; } ::-webkit-scrollbar-thumb { background: color-mix(in srgb, var(--fg) 18%, transparent); } ::-webkit-scrollbar-track { background: transparent; }
+
+  #app { display: grid; grid-template-columns: 264px 1fr; grid-template-rows: 1fr 22px; height: 100%; }
+
+  /* ── Sidebar ─────────────────────────── */
+  #side { background: var(--side); border-right: 1px solid var(--border); display: flex; flex-direction: column; min-height: 0; }
+  .side-title { height: 35px; display: flex; align-items: center; padding: 0 8px 0 20px; font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: var(--dim); }
+  .side-title span { flex: 1; }
+  #accounts { flex: 1; overflow-y: auto; overflow-x: hidden; padding-bottom: 8px; }
+
+  .row { height: 22px; display: flex; align-items: center; gap: 6px; padding-right: 6px; cursor: pointer; position: relative; white-space: nowrap; }
+  .row:hover { background: var(--hover); }
+  .row.sel { background: var(--active); outline: 1px solid var(--accent); outline-offset: -1px; }
+  .row .grow { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  .row .acts { display: none; gap: 2px; } .row:hover .acts, .row.sel .acts { display: flex; }
+  .chev { width: 16px; height: 16px; display: grid; place-items: center; color: var(--dim); flex: none; }
+  .chev svg { width: 10px; height: 10px; transition: transform .1s; } .open > .chev svg { transform: rotate(90deg); }
+  .mark { width: 8px; height: 8px; flex: none; background: var(--c); }
+  .acct-row { height: 26px; margin-top: 4px; font-weight: 600; font-size: 11.5px; letter-spacing: .06em; text-transform: uppercase; }
+  .acct-row .key { font: 10px var(--mono); color: var(--faint); letter-spacing: 0; text-transform: none; font-weight: 400; }
+  .meta { padding-left: 38px; height: 20px; display: flex; align-items: center; gap: 6px; font: 11px var(--mono); color: var(--faint); cursor: default; }
+  .meta .st { width: 6px; height: 6px; background: var(--st); flex: none; }
+  .meta.warn { color: #f14c4c; }
+  .ico { width: 20px; height: 20px; display: grid; place-items: center; color: var(--dim); }
+  .ico:hover { background: color-mix(in srgb, var(--fg) 12%, transparent); color: var(--fg); }
+  .ico svg { width: 14px; height: 14px; }
+  .child { padding-left: 38px; }
+  .child .path { font: 11px var(--mono); color: var(--faint); margin-left: 6px; }
+  .child .mode { font: 10px var(--mono); color: var(--faint); border: 1px solid var(--border); padding: 0 4px; }
+  .plug { padding-left: 60px; overflow: hidden; text-overflow: ellipsis; display: block; line-height: 22px; font: 11.5px var(--mono); color: var(--dim); cursor: default; }
+  .plug:hover { background: none; }
+  .empty-note { padding-left: 60px; color: var(--faint); font-size: 11.5px; height: 22px; display: flex; align-items: center; }
+
+  /* state glyphs */
+  .ind { width: 8px; height: 8px; flex: none; border: 1px solid var(--faint); }
+  .ind.idle { background: var(--c); border-color: var(--c); }
+  .ind.working { border: 1.5px solid var(--c); border-right-color: transparent; border-radius: 50%; animation: spin .7s linear infinite; }
+  .ind.attention { background: var(--c); border-color: var(--c); animation: blink 1s steps(2, start) infinite; }
+  .ind.exited { background: transparent; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  @keyframes blink { to { visibility: hidden; } }
+
+  /* ── Main ─────────────────────────────── */
+  #main { display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--bg); }
+  #tabs { height: 35px; display: flex; background: var(--tabs); border-bottom: 1px solid var(--border); overflow-x: auto; overflow-y: hidden; flex: none; }
+  #tabs::-webkit-scrollbar { height: 3px; }
+  .tab { display: flex; align-items: center; gap: 8px; padding: 0 8px 0 12px; min-width: 120px; max-width: 220px; border-right: 1px solid var(--border); color: var(--dim); cursor: pointer; position: relative; background: var(--tabs); }
+  .tab:hover { color: var(--fg); }
+  .tab.on { background: var(--bg); color: var(--fg); }
+  .tab.on::before { content: ""; position: absolute; left: 0; right: 0; top: 0; height: 1px; background: var(--c); }
+  .tab.on::after { content: ""; position: absolute; left: 0; right: 0; bottom: -1px; height: 1px; background: var(--bg); }
+  .tab .lbl { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .tab .acc { font: 10px var(--mono); color: var(--faint); text-transform: uppercase; letter-spacing: .05em; }
+  .tab .ico { visibility: hidden; } .tab:hover .ico, .tab.on .ico { visibility: visible; }
+  #stage { flex: 1; position: relative; min-height: 0; }
+  .term { position: absolute; inset: 0; padding: 8px 4px 4px 16px; visibility: hidden; }
+  .term.on { visibility: visible; }
+  .xterm .xterm-viewport { background: transparent !important; }
+
+  /* welcome */
+  #empty { position: absolute; inset: 0; overflow: auto; padding: 12vh 0 0 12vw; }
+  #empty h1 { margin: 0 0 4px; font-weight: 300; font-size: 30px; letter-spacing: -.01em; }
+  #empty .sub { color: var(--dim); font-size: 14px; margin-bottom: 36px; }
+  #empty h2 { margin: 0 0 8px; font-weight: 400; font-size: 15px; }
+  .link { display: flex; align-items: center; gap: 10px; height: 26px; color: var(--accent); width: max-content; }
+  .link:hover { text-decoration: underline; }
+  .link .mark { margin-right: 2px; }
+  .link kbd, .kbd { font: 11px var(--mono); color: var(--faint); }
+  .group { margin-bottom: 28px; }
+
+  /* ── Status bar ───────────────────────── */
+  #status { grid-column: 1 / -1; display: flex; align-items: stretch; background: var(--status); color: var(--statusFg); border-top: 1px solid var(--border); font-size: 12px; }
+  #status .item { display: flex; align-items: center; gap: 6px; padding: 0 9px; white-space: nowrap; }
+  #status .item.btn { cursor: pointer; } #status .item.btn:hover { background: color-mix(in srgb, var(--statusFg) 14%, transparent); }
+  #status .acct-item { font-weight: 600; text-transform: uppercase; letter-spacing: .05em; font-size: 11px; box-shadow: inset 0 -2px 0 var(--c); }
+  #status .spacer { flex: 1; }
+  #status .mono { font-family: var(--mono); font-size: 11px; }
+
+  /* ── Command palette ──────────────────── */
+  #palette { position: fixed; top: 8px; left: 50%; transform: translateX(-50%); width: min(600px, 90vw); background: var(--side); border: 1px solid var(--border); box-shadow: 0 0 8px 2px rgba(0,0,0,.36); display: none; z-index: 10; padding: 6px; }
+  #palette.on { display: block; }
+  #palette input { width: 100%; height: 28px; padding: 0 8px; background: var(--input); color: var(--fg); border: 1px solid var(--accent); outline: none; font: 13px var(--ui); }
+  #palette .list { max-height: 360px; overflow-y: auto; margin-top: 4px; }
+  #palette .opt { height: 24px; display: flex; align-items: center; gap: 8px; padding: 0 8px; cursor: pointer; }
+  #palette .opt.hl { background: var(--active); outline: 1px solid var(--accent); outline-offset: -1px; }
+  #palette .opt .grow { flex: 1; } #palette .opt .hint { font: 11px var(--mono); color: var(--faint); }
+  #palette .sep { font-size: 11px; color: var(--faint); padding: 6px 8px 2px; text-transform: uppercase; letter-spacing: .06em; }
+  .swatch { display: flex; height: 10px; flex: none; } .swatch i { width: 10px; height: 10px; display: block; }
+</style>
+</head>
+<body>
+<div id="app">
+  <aside id="side">
+    <div class="side-title"><span>Accounts</span>
+      <button class="ico" id="paletteBtn" title="Command Palette (Ctrl+Shift+P)"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><path d="M2.5 3.5h11M2.5 8h11M2.5 12.5h7"/></svg></button>
+      <button class="ico" id="editAccounts" title="Edit accounts.json"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><path d="M10.5 2.5l3 3-8 8h-3v-3z"/></svg></button>
+    </div>
+    <div id="accounts"></div>
+  </aside>
+  <main id="main">
+    <div id="tabs"></div>
+    <div id="stage"><div id="empty"></div></div>
+  </main>
+  <footer id="status"></footer>
+</div>
+<div id="palette"><input id="pIn" spellcheck="false"><div class="list" id="pList"></div></div>
+<script src="node_modules/@xterm/xterm/lib/xterm.js"></script>
+<script src="node_modules/@xterm/addon-fit/lib/addon-fit.js"></script>
+<script src="node_modules/@xterm/addon-web-links/lib/addon-web-links.js"></script>
+<script src="themes.js"></script>
+<script src="renderer.js"></script>
+</body>
+</html>

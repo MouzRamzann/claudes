@@ -1,0 +1,86 @@
+#!/usr/bin/env bash
+# claudes — command-line companion to the Claudes app.
+# Runs Claude Code as one of the accounts in ~/.claude-profiles/accounts.json.
+ROOT="${CLAUDES_ROOT:-$HOME/.claude-profiles}"
+CFG="$ROOT/accounts.json"
+
+command -v node >/dev/null 2>&1 || { echo "claudes needs Node.js on PATH"; exit 1; }
+mkdir -p "$ROOT"
+if [[ ! -f $CFG ]]; then
+  cat > "$CFG" <<'JSON'
+[
+  { "id": "personal", "label": "Personal", "email": "you@example.com",     "color": "#3794ff" },
+  { "id": "work",     "label": "Work",     "email": "you@company.com",     "color": "#d7ba7d" },
+  { "id": "client",   "label": "Client",   "email": "you@client-site.com", "color": "#c586c0" }
+]
+JSON
+fi
+
+# Prints: id<TAB>label<TAB>expected email<TAB>signed-in email
+list() {
+  node -e '
+    const fs = require("fs"), path = require("path");
+    const [root, cfg] = process.argv.slice(1);
+    for (const a of JSON.parse(fs.readFileSync(cfg, "utf8"))) {
+      let who = "not signed in";
+      try { who = JSON.parse(fs.readFileSync(path.join(root, a.id, ".claude.json"), "utf8")).oauthAccount.emailAddress || who; } catch {}
+      console.log([a.id, a.label, a.email, who].join("\t"));
+    }' "$ROOT" "$CFG"
+}
+
+usage() {
+  cat <<USAGE
+claudes — several Claude Code accounts, one terminal
+
+  claudes                      pick an account from a menu
+  claudes <id> [claude args]   start Claude Code as that account
+  claudes shell <id>           open a shell where 'claude' uses that account
+  claudes status               show which email each profile is signed in to
+  claudes app                  open the Claudes desktop app
+
+Accounts are defined in $CFG
+USAGE
+}
+
+row() { list | awk -F'\t' -v id="$1" '$1==id'; }
+
+banner() {
+  local id label email who
+  IFS=$'\t' read -r id label email who <<<"$(row "$1")"
+  printf '\033]0;Claude · %s\007' "$label"
+  printf '\033[1m── %s · %s ──\033[0m\n' "$label" "$email"
+  if [[ $who == "not signed in" ]]; then
+    echo "   First run: sign in with $email when Claude asks (or type /login)."
+  elif [[ ${who,,} != "${email,,}" ]]; then
+    printf '\033[31m   Signed in as %s, not %s. Use /logout then /login.\033[0m\n' "$who" "$email"
+  fi
+}
+
+run() {
+  local id=$1; shift
+  [[ -n $(row "$id") ]] || { echo "Unknown account: $id"; echo; usage; exit 1; }
+  command -v claude >/dev/null 2>&1 || { echo "Claude Code isn't installed: npm install -g @anthropic-ai/claude-code"; exit 1; }
+  mkdir -p "$ROOT/$id"; banner "$id"
+  CLAUDE_CONFIG_DIR="$ROOT/$id" CLAUDES_PROFILE="$id" exec claude "$@"
+}
+
+case "${1:-}" in
+  "")
+    mapfile -t rows < <(list)
+    for i in "${!rows[@]}"; do
+      IFS=$'\t' read -r id label email who <<<"${rows[$i]}"
+      printf '  %d) %-12s %-30s [%s]\n' $((i+1)) "$label" "$email" "$who"
+    done
+    read -rp "  Pick: " n
+    [[ $n =~ ^[0-9]+$ ]] && (( n >= 1 && n <= ${#rows[@]} )) || exit 0
+    run "$(cut -f1 <<<"${rows[$((n-1))]}")" ;;
+  -h|--help|help) usage ;;
+  status)
+    list | while IFS=$'\t' read -r id label email who; do printf '%-12s %-30s signed in: %s\n' "$label" "$email" "$who"; done ;;
+  app) exec claudes-app ;;
+  shell)
+    [[ -n $(row "${2:-}") ]] || { usage; exit 1; }
+    mkdir -p "$ROOT/$2"; banner "$2"
+    CLAUDE_CONFIG_DIR="$ROOT/$2" CLAUDES_PROFILE="$2" exec "${SHELL:-bash}" ;;
+  *) run "$@" ;;
+esac
